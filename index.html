@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カラーコード変換</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; transition: background-color .4s ease; }
+  .card { backdrop-filter: blur(12px); }
+</style>
+</head>
+<body id="body" class="min-h-screen p-4 md:p-8" style="background-color:#6366f1;">
+<div class="max-w-5xl mx-auto">
+  <header class="text-white mb-6 drop-shadow">
+    <h1 class="text-3xl md:text-4xl font-bold">カラーコード変換</h1>
+    <p class="text-white/90 mt-1">HEX / RGB / HSL を相互変換・パレットを保存</p>
+  </header>
+
+  <section class="card bg-white/90 rounded-2xl shadow-2xl p-6 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+      <div class="flex flex-col items-center">
+        <label class="text-sm font-semibold text-slate-600 mb-2" for="picker">カラーピッカー</label>
+        <input id="picker" type="color" value="#6366f1" aria-label="カラーピッカー" class="w-32 h-32 rounded-full border-4 border-white shadow-xl cursor-pointer">
+        <button id="saveBtn" aria-label="パレットに保存" class="mt-4 bg-gradient-to-r from-indigo-500 to-purple-500 text-white font-bold px-4 py-2 rounded-lg shadow hover:opacity-90">パレットに保存</button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1" for="hex">HEX</label>
+          <div class="flex gap-2">
+            <input id="hex" type="text" aria-label="HEX 値" class="flex-1 px-3 py-2 rounded-lg border-2 border-slate-300 focus:border-indigo-500 font-mono uppercase" placeholder="#RRGGBB">
+            <button class="copy-btn bg-slate-700 text-white px-3 rounded-lg hover:bg-slate-800 text-sm" data-target="hex" aria-label="HEXをコピー">コピー</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1" for="rgb">RGB</label>
+          <div class="flex gap-2">
+            <input id="rgb" type="text" aria-label="RGB 値" class="flex-1 px-3 py-2 rounded-lg border-2 border-slate-300 focus:border-indigo-500 font-mono" placeholder="rgb(R, G, B)">
+            <button class="copy-btn bg-slate-700 text-white px-3 rounded-lg hover:bg-slate-800 text-sm" data-target="rgb" aria-label="RGBをコピー">コピー</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1" for="hsl">HSL</label>
+          <div class="flex gap-2">
+            <input id="hsl" type="text" aria-label="HSL 値" class="flex-1 px-3 py-2 rounded-lg border-2 border-slate-300 focus:border-indigo-500 font-mono" placeholder="hsl(H, S%, L%)">
+            <button class="copy-btn bg-slate-700 text-white px-3 rounded-lg hover:bg-slate-800 text-sm" data-target="hsl" aria-label="HSLをコピー">コピー</button>
+          </div>
+        </div>
+        <p id="errMsg" class="text-sm text-red-600 font-semibold hidden" role="alert"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card bg-white/90 rounded-2xl shadow-2xl p-6">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xl font-bold text-slate-800">パレット（最大5色）</h2>
+      <button id="clearPalette" aria-label="パレット全削除" class="text-sm text-red-600 hover:underline">全削除</button>
+    </div>
+    <div id="palette" class="grid grid-cols-2 sm:grid-cols-5 gap-3" aria-label="保存済みパレット"></div>
+    <p id="emptyPalette" class="text-slate-400 text-sm">まだ色を保存していません。「パレットに保存」で追加できます（最大5色）。</p>
+  </section>
+
+  <p id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-4 py-2 rounded-lg shadow-lg opacity-0 transition pointer-events-none" role="status" aria-live="polite">コピーしました</p>
+</div>
+
+<script>
+const KEY = 'color-code-converter:palette';
+const body = document.getElementById('body');
+const picker = document.getElementById('picker');
+const hexI = document.getElementById('hex');
+const rgbI = document.getElementById('rgb');
+const hslI = document.getElementById('hsl');
+const errMsg = document.getElementById('errMsg');
+
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+function hexToRgb(hex) {
+  let h = hex.replace('#','').trim();
+  if (h.length === 3) h = h.split('').map(c=>c+c).join('');
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+  return { r: parseInt(h.slice(0,2),16), g: parseInt(h.slice(2,4),16), b: parseInt(h.slice(4,6),16) };
+}
+function rgbToHex(r,g,b) {
+  const f = v => clamp(Math.round(v),0,255).toString(16).padStart(2,'0');
+  return '#' + (f(r)+f(g)+f(b)).toUpperCase();
+}
+function rgbToHsl(r,g,b) {
+  r/=255; g/=255; b/=255;
+  const max = Math.max(r,g,b), min = Math.min(r,g,b);
+  let h=0, s=0; const l=(max+min)/2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d/(2-max-min) : d/(max+min);
+    switch(max) {
+      case r: h = (g-b)/d + (g<b?6:0); break;
+      case g: h = (b-r)/d + 2; break;
+      case b: h = (r-g)/d + 4; break;
+    }
+    h *= 60;
+  }
+  return { h: Math.round(h), s: Math.round(s*100), l: Math.round(l*100) };
+}
+function hslToRgb(h,s,l) {
+  s/=100; l/=100;
+  const c = (1 - Math.abs(2*l - 1)) * s;
+  const x = c * (1 - Math.abs((h/60) % 2 - 1));
+  const m = l - c/2;
+  let r=0,g=0,b=0;
+  if (h < 60) { r=c;g=x; }
+  else if (h < 120) { r=x;g=c; }
+  else if (h < 180) { g=c;b=x; }
+  else if (h < 240) { g=x;b=c; }
+  else if (h < 300) { r=x;b=c; }
+  else { r=c;b=x; }
+  return { r: Math.round((r+m)*255), g: Math.round((g+m)*255), b: Math.round((b+m)*255) };
+}
+
+function parseRgbStr(s) {
+  const m = s.match(/(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})/);
+  if (!m) return null;
+  const r = +m[1], g = +m[2], b = +m[3];
+  if ([r,g,b].some(v => v<0 || v>255)) return null;
+  return { r, g, b };
+}
+function parseHslStr(s) {
+  const m = s.match(/(\d{1,3})\s*[, ]\s*(\d{1,3})%?\s*[, ]\s*(\d{1,3})%?/);
+  if (!m) return null;
+  const h = +m[1], sv = +m[2], l = +m[3];
+  if (h<0||h>360||sv<0||sv>100||l<0||l>100) return null;
+  return { h, s: sv, l };
+}
+
+let current = { r:99, g:102, b:241 };
+
+function updateAll(source) {
+  const { r, g, b } = current;
+  const hex = rgbToHex(r,g,b);
+  const hsl = rgbToHsl(r,g,b);
+  if (source !== 'hex') hexI.value = hex;
+  if (source !== 'rgb') rgbI.value = `rgb(${r}, ${g}, ${b})`;
+  if (source !== 'hsl') hslI.value = `hsl(${hsl.h}, ${hsl.s}%, ${hsl.l}%)`;
+  if (source !== 'picker') picker.value = hex;
+  body.style.backgroundColor = hex;
+  // テキスト色を明度に応じて調整
+  const luminance = (0.299*r + 0.587*g + 0.114*b) / 255;
+  document.querySelectorAll('header').forEach(h => {
+    h.style.color = luminance > 0.6 ? '#0f172a' : '#ffffff';
+  });
+  errMsg.classList.add('hidden');
+}
+
+picker.addEventListener('input', () => {
+  const rgb = hexToRgb(picker.value);
+  if (rgb) { current = rgb; updateAll('picker'); }
+});
+hexI.addEventListener('input', () => {
+  const rgb = hexToRgb(hexI.value);
+  if (rgb) { current = rgb; updateAll('hex'); }
+  else { errMsg.textContent = 'HEX が無効です（例: #6366F1）'; errMsg.classList.remove('hidden'); }
+});
+rgbI.addEventListener('input', () => {
+  const rgb = parseRgbStr(rgbI.value);
+  if (rgb) { current = rgb; updateAll('rgb'); }
+  else { errMsg.textContent = 'RGB が無効です（例: rgb(99, 102, 241)）'; errMsg.classList.remove('hidden'); }
+});
+hslI.addEventListener('input', () => {
+  const hsl = parseHslStr(hslI.value);
+  if (hsl) { current = hslToRgb(hsl.h, hsl.s, hsl.l); updateAll('hsl'); }
+  else { errMsg.textContent = 'HSL が無効です（例: hsl(239, 84%, 67%)）'; errMsg.classList.remove('hidden'); }
+});
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.opacity = '1';
+  setTimeout(() => t.style.opacity = '0', 1500);
+}
+document.querySelectorAll('.copy-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const v = document.getElementById(btn.dataset.target).value;
+    await navigator.clipboard.writeText(v);
+    toast(v + ' をコピー');
+  });
+});
+
+function loadPalette() {
+  try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; }
+}
+function savePalette(p) { localStorage.setItem(KEY, JSON.stringify(p)); }
+
+function renderPalette() {
+  const p = loadPalette();
+  const wrap = document.getElementById('palette');
+  wrap.innerHTML = '';
+  document.getElementById('emptyPalette').style.display = p.length ? 'none' : 'block';
+  p.forEach((hex, i) => {
+    const card = document.createElement('div');
+    card.className = 'rounded-xl shadow-md overflow-hidden border border-slate-200';
+    const lum = (() => { const rgb = hexToRgb(hex); return (0.299*rgb.r + 0.587*rgb.g + 0.114*rgb.b)/255; })();
+    card.innerHTML = `
+      <div class="h-20 cursor-pointer" style="background-color:${hex};" title="クリックで適用" data-hex="${hex}" role="button" aria-label="${hex} を適用"></div>
+      <div class="p-2 bg-white flex items-center justify-between">
+        <span class="font-mono text-xs text-slate-700">${hex}</span>
+        <button class="text-red-500 text-xs hover:underline" data-idx="${i}" aria-label="削除">削除</button>
+      </div>`;
+    card.querySelector('[data-hex]').addEventListener('click', () => {
+      const rgb = hexToRgb(hex);
+      current = rgb; updateAll('palette');
+    });
+    card.querySelector('[data-idx]').addEventListener('click', () => {
+      const next = loadPalette(); next.splice(i,1); savePalette(next); renderPalette();
+    });
+    wrap.appendChild(card);
+  });
+}
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+  const p = loadPalette();
+  const hex = rgbToHex(current.r, current.g, current.b);
+  if (p.includes(hex)) { toast('既にパレットにあります'); return; }
+  if (p.length >= 5) { toast('パレットは5色まで'); return; }
+  p.push(hex); savePalette(p); renderPalette();
+  toast(hex + ' を保存しました');
+});
+document.getElementById('clearPalette').addEventListener('click', () => {
+  if (!confirm('パレットを全削除しますか？')) return;
+  savePalette([]); renderPalette();
+});
+
+updateAll('init');
+renderPalette();
+</script>
+</body>
+</html>
